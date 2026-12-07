@@ -46,6 +46,7 @@ header {
     text-align: center;
     color: #00e5ff;
     margin: 20px;
+    font-weight: bold;
 }
 
 select {
@@ -75,6 +76,7 @@ select {
     border-radius: 10px;
     line-height: 1.5;
     overflow-wrap: anywhere;
+    white-space: pre-wrap;
 }
 
 .user {
@@ -121,6 +123,13 @@ button {
     color: white;
 }
 
+.stop-btn {
+    width: 100%;
+    margin-top: 10px;
+    background: #7f1d1d;
+    color: white;
+}
+
 .footer {
     text-align: center;
     color: #52748e;
@@ -139,7 +148,7 @@ button {
 
 <div class="container">
 
-    <div class="status">● SYSTEM ONLINE</div>
+    <div id="statusText" class="status">● SYSTEM ONLINE</div>
 
     <select id="model">
         <option value="openai/gpt-4o-mini">ChatGPT</option>
@@ -150,17 +159,13 @@ button {
     </select>
 
     <div class="chat" id="chat">
-        <div class="message bot">
-            Hello Sir! I am JARVIS AI 2.0.<br>
-            Your personal AI assistant is ready.<br>
-            How can I help you today?
-        </div>
+        <div class="message bot">Hello Sir! I am JARVIS AI 2.0.
+Your personal AI assistant is ready.
+How can I help you today?</div>
     </div>
 
     <div class="input-area">
-        <input id="message" type="text"
-        placeholder="Ask JARVIS anything...">
-
+        <input id="message" type="text" placeholder="Ask JARVIS anything...">
         <button onclick="sendMessage()">SEND</button>
     </div>
 
@@ -170,6 +175,10 @@ button {
 
     <button id="wakeBtn" class="voice" onclick="toggleWakeWord()">
         🎙️ ENABLE 'HEY JARVIS' WAKE WORD
+    </button>
+
+    <button class="stop-btn" onclick="stopSpeaking()">
+        ⏹️ STOP VOICE REPLY
     </button>
 
 </div>
@@ -185,16 +194,112 @@ const TAVILY_KEY_NAME = "jarvis_tavily_key";
 
 let wakeRecognition = null;
 let wakeEnabled = false;
+let isSpeaking = false;
+
+function setStatus(text) {
+    document.getElementById("statusText").textContent = text;
+}
+
+function stopSpeaking() {
+    if ("speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+    }
+    isSpeaking = false;
+    setStatus("● SYSTEM ONLINE");
+    if (wakeEnabled) {
+        setTimeout(() => startWakeLoop(), 300);
+    }
+}
 
 function speakText(text) {
     if (!("speechSynthesis" in window)) return;
     window.speechSynthesis.cancel();
+    if (wakeRecognition) {
+        try { wakeRecognition.stop(); } catch (e) {}
+    }
+
+    isSpeaking = true;
+    setStatus("🔊 SPEAKING...");
 
     let cleanText = text.replace(/[*#_`]/g, "");
     let utter = new SpeechSynthesisUtterance(cleanText);
     utter.lang = /[\u0900-\u097F]/.test(cleanText) ? "hi-IN" : "en-US";
     utter.rate = 1;
+
+    utter.onend = () => {
+        isSpeaking = false;
+        setStatus(wakeEnabled ? "🟢 HEY JARVIS LISTENING" : "● SYSTEM ONLINE");
+        if (wakeEnabled) {
+            setTimeout(() => startWakeLoop(), 400);
+        }
+    };
+
+    utter.onerror = () => {
+        isSpeaking = false;
+        setStatus("● SYSTEM ONLINE");
+    };
+
     window.speechSynthesis.speak(utter);
+}
+
+function runLocalCommand(rawText) {
+    const q = rawText.toLowerCase().trim();
+
+    if (q.includes("time") || q.includes("samay") || q.includes("kitne baje")) {
+        const now = new Date().toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" });
+        return `Abhi ${now} baj rahe hain, Sir.`;
+    }
+
+    if (q.includes("date") || q.includes("tarikh") || q.includes("aaj kya")) {
+        const today = new Date().toLocaleDateString("en-IN", {
+            weekday: "long",
+            day: "numeric",
+            month: "long",
+            year: "numeric"
+        });
+        return `Aaj ${today} hai, Sir.`;
+    }
+
+    if (q.startsWith("open ") || q.includes("kholo ")) {
+        const target = q.replace(/^open\s+/i, "").replace(/kholo\s*/i, "").trim();
+
+        if (target.includes("youtube")) {
+            window.open("https://www.youtube.com", "_blank");
+            return "YouTube open kar diya hai.";
+        }
+        if (target.includes("google")) {
+            window.open("https://www.google.com", "_blank");
+            return "Google open kar diya hai.";
+        }
+        if (target.includes("whatsapp")) {
+            window.open("https://web.whatsapp.com", "_blank");
+            return "WhatsApp open kar diya hai.";
+        }
+        if (target.startsWith("http://") || target.startsWith("https://")) {
+            window.open(target, "_blank");
+            return `${target} open kar diya hai.`;
+        }
+    }
+
+    if (q.startsWith("search ") || q.startsWith("google ")) {
+        const searchTerm = q.replace(/^(search|google)\s+/i, "").trim();
+        if (searchTerm) {
+            window.open("https://www.google.com/search?q=" + encodeURIComponent(searchTerm), "_blank");
+            return `${searchTerm} ke liye Google search khol diya hai.`;
+        }
+    }
+
+    const mathMatch = q.match(/^(?:calculate|calc|hisab)\s+([0-9+\-*/().\s]+)$/i);
+    if (mathMatch) {
+        try {
+            const result = Function(`"use strict"; return (${mathMatch[1]});`)();
+            if (typeof result === "number" && Number.isFinite(result)) {
+                return `Jawab ${result} hai, Sir.`;
+            }
+        } catch (e) {}
+    }
+
+    return null;
 }
 
 async function fetchTavilySearch(query) {
@@ -237,6 +342,24 @@ async function sendMessage(overrideText = "") {
 
     if (!text) return;
 
+    let user = document.createElement("div");
+    user.className = "message user";
+    user.textContent = text;
+    chat.appendChild(user);
+
+    if (!overrideText) input.value = "";
+
+    const localReply = runLocalCommand(text);
+    if (localReply) {
+        let botLocal = document.createElement("div");
+        botLocal.className = "message bot";
+        botLocal.textContent = localReply;
+        chat.appendChild(botLocal);
+        chat.scrollTop = chat.scrollHeight;
+        speakText(localReply);
+        return;
+    }
+
     let apiKey = localStorage.getItem(KEY_NAME);
     if (!apiKey) {
         apiKey = prompt("Apni OpenRouter API Key daalein:");
@@ -245,18 +368,12 @@ async function sendMessage(overrideText = "") {
         localStorage.setItem(KEY_NAME, apiKey);
     }
 
-    let user = document.createElement("div");
-    user.className = "message user";
-    user.textContent = text;
-    chat.appendChild(user);
-
-    if (!overrideText) input.value = "";
-
     let bot = document.createElement("div");
     bot.className = "message bot";
     bot.textContent = "Searching & Thinking...";
     chat.appendChild(bot);
     chat.scrollTop = chat.scrollHeight;
+    setStatus("🧠 THINKING...");
 
     const nowText = new Date().toLocaleString("en-IN", { dateStyle: "full", timeStyle: "short" });
     let searchContext = "";
@@ -279,7 +396,7 @@ async function sendMessage(overrideText = "") {
                 messages: [
                     {
                         role: "system",
-                        content: `Current date and time is: ${nowText}. Use the live search results below if helpful to answer accurately and concisely.\n\nLive Search Results:\n${searchContext}`
+                        content: `Current date and time is: ${nowText}. Act like a sharp, helpful voice assistant named JARVIS. Keep answers clear and concise. Use the live search results below if helpful.\n\nLive Search Results:\n${searchContext}`
                     },
                     { role: "user", content: text }
                 ]
@@ -293,15 +410,18 @@ async function sendMessage(overrideText = "") {
             speakText(reply);
         } else {
             bot.textContent = "Error: " + (data.error?.message || "API failed");
+            setStatus("● SYSTEM ONLINE");
         }
     } catch (err) {
         bot.textContent = "Network Error: " + err.message;
+        setStatus("● SYSTEM ONLINE");
     }
 
     chat.scrollTop = chat.scrollHeight;
 }
 
 function startVoice() {
+    if (isSpeaking) return;
 
     const SpeechRecognition =
         window.SpeechRecognition ||
@@ -312,16 +432,36 @@ function startVoice() {
         return;
     }
 
+    if (wakeRecognition) {
+        try { wakeRecognition.stop(); } catch (e) {}
+    }
+
     let recognition = new SpeechRecognition();
 
     recognition.lang = "hi-IN";
+    recognition.onstart = function() {
+        setStatus("🎤 LISTENING...");
+    };
+
     recognition.onresult = function(event) {
         let spoken = event.results[0][0].transcript;
         document.getElementById("message").value = spoken;
         sendMessage(spoken);
     };
 
-    recognition.start();
+    recognition.onerror = function() {
+        setStatus("● SYSTEM ONLINE");
+    };
+
+    recognition.onend = function() {
+        if (!isSpeaking && wakeEnabled) {
+            setTimeout(() => startWakeLoop(), 400);
+        } else if (!isSpeaking) {
+            setStatus("● SYSTEM ONLINE");
+        }
+    };
+
+    try { recognition.start(); } catch (e) {}
 }
 
 function toggleWakeWord() {
@@ -336,15 +476,19 @@ function toggleWakeWord() {
 
     if (wakeEnabled) {
         btn.textContent = "🟢 HEY JARVIS LISTENING (TAP TO STOP)";
+        setStatus("🟢 HEY JARVIS LISTENING");
         startWakeLoop();
     } else {
         btn.textContent = "🎙️ ENABLE 'HEY JARVIS' WAKE WORD";
-        if (wakeRecognition) wakeRecognition.stop();
+        setStatus("● SYSTEM ONLINE");
+        if (wakeRecognition) {
+            try { wakeRecognition.stop(); } catch (e) {}
+        }
     }
 }
 
 function startWakeLoop() {
-    if (!wakeEnabled) return;
+    if (!wakeEnabled || isSpeaking) return;
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     wakeRecognition = new SpeechRecognition();
     wakeRecognition.lang = "en-IN";
@@ -356,22 +500,22 @@ function startWakeLoop() {
             const heard = event.results[i][0].transcript.toLowerCase().trim();
             if (heard.includes("hey jarvis") || heard.includes("jarvis")) {
                 speakText("Yes sir");
-                wakeRecognition.stop();
+                try { wakeRecognition.stop(); } catch (e) {}
                 setTimeout(() => {
                     startVoice();
-                }, 700);
+                }, 900);
                 break;
             }
         }
     };
 
     wakeRecognition.onend = function() {
-        if (wakeEnabled) {
+        if (wakeEnabled && !isSpeaking) {
             setTimeout(() => startWakeLoop(), 400);
         }
     };
 
-    wakeRecognition.start();
+    try { wakeRecognition.start(); } catch (e) {}
 }
 
 document.getElementById("message")
