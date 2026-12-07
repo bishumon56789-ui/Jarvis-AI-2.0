@@ -168,15 +168,23 @@ button {
         🎤 SPEAK TO JARVIS
     </button>
 
+    <button id="wakeBtn" class="voice" onclick="toggleWakeWord()">
+        🎙️ ENABLE 'HEY JARVIS' WAKE WORD
+    </button>
+
 </div>
 
 <div class="footer">
-    JARVIS AI 2.0 | POWERED BY OPENROUTER
+    JARVIS AI 2.0 | POWERED BY OPENROUTER & TAVILY
 </div>
 
 <script>
 
 const KEY_NAME = "jarvis_openrouter_key";
+const TAVILY_KEY_NAME = "jarvis_tavily_key";
+
+let wakeRecognition = null;
+let wakeEnabled = false;
 
 function speakText(text) {
     if (!("speechSynthesis" in window)) return;
@@ -189,13 +197,43 @@ function speakText(text) {
     window.speechSynthesis.speak(utter);
 }
 
-async function sendMessage() {
+async function fetchTavilySearch(query) {
+    let tavilyKey = localStorage.getItem(TAVILY_KEY_NAME);
+    if (!tavilyKey) {
+        tavilyKey = prompt("Apni Tavily Search API Key daalein (skip karne ke liye Cancel dabayein):");
+        if (!tavilyKey || !tavilyKey.trim()) return "";
+        tavilyKey = tavilyKey.trim();
+        localStorage.setItem(TAVILY_KEY_NAME, tavilyKey);
+    }
+
+    const res = await fetch("https://api.tavily.com/search", {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+            api_key: tavilyKey,
+            query: query,
+            search_depth: "basic",
+            max_results: 4
+        })
+    });
+
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Search API failed");
+
+    return (data.results || [])
+        .map((r, i) => `${i + 1}. ${r.title}: ${r.content}`)
+        .join("\n");
+}
+
+async function sendMessage(overrideText = "") {
 
     let input = document.getElementById("message");
     let chat = document.getElementById("chat");
     let model = document.getElementById("model");
 
-    let text = input.value.trim();
+    let text = (overrideText || input.value).trim();
 
     if (!text) return;
 
@@ -212,13 +250,22 @@ async function sendMessage() {
     user.textContent = text;
     chat.appendChild(user);
 
-    input.value = "";
+    if (!overrideText) input.value = "";
 
     let bot = document.createElement("div");
     bot.className = "message bot";
-    bot.textContent = "Thinking...";
+    bot.textContent = "Searching & Thinking...";
     chat.appendChild(bot);
     chat.scrollTop = chat.scrollHeight;
+
+    const nowText = new Date().toLocaleString("en-IN", { dateStyle: "full", timeStyle: "short" });
+    let searchContext = "";
+
+    try {
+        searchContext = await fetchTavilySearch(text);
+    } catch (searchErr) {
+        searchContext = "Live search unavailable: " + searchErr.message;
+    }
 
     try {
         let res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
@@ -229,7 +276,13 @@ async function sendMessage() {
             },
             body: JSON.stringify({
                 model: model.value,
-                messages: [{ role: "user", content: text }]
+                messages: [
+                    {
+                        role: "system",
+                        content: `Current date and time is: ${nowText}. Use the live search results below if helpful to answer accurately and concisely.\n\nLive Search Results:\n${searchContext}`
+                    },
+                    { role: "user", content: text }
+                ]
             })
         });
 
@@ -263,11 +316,62 @@ function startVoice() {
 
     recognition.lang = "hi-IN";
     recognition.onresult = function(event) {
-        document.getElementById("message").value =
-        event.results[0][0].transcript;
+        let spoken = event.results[0][0].transcript;
+        document.getElementById("message").value = spoken;
+        sendMessage(spoken);
     };
 
     recognition.start();
+}
+
+function toggleWakeWord() {
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+        alert("Is browser mein wake word support nahi hai.");
+        return;
+    }
+
+    wakeEnabled = !wakeEnabled;
+    const btn = document.getElementById("wakeBtn");
+
+    if (wakeEnabled) {
+        btn.textContent = "🟢 HEY JARVIS LISTENING (TAP TO STOP)";
+        startWakeLoop();
+    } else {
+        btn.textContent = "🎙️ ENABLE 'HEY JARVIS' WAKE WORD";
+        if (wakeRecognition) wakeRecognition.stop();
+    }
+}
+
+function startWakeLoop() {
+    if (!wakeEnabled) return;
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    wakeRecognition = new SpeechRecognition();
+    wakeRecognition.lang = "en-IN";
+    wakeRecognition.continuous = true;
+    wakeRecognition.interimResults = false;
+
+    wakeRecognition.onresult = function(event) {
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+            const heard = event.results[i][0].transcript.toLowerCase().trim();
+            if (heard.includes("hey jarvis") || heard.includes("jarvis")) {
+                speakText("Yes sir");
+                wakeRecognition.stop();
+                setTimeout(() => {
+                    startVoice();
+                }, 700);
+                break;
+            }
+        }
+    };
+
+    wakeRecognition.onend = function() {
+        if (wakeEnabled) {
+            setTimeout(() => startWakeLoop(), 400);
+        }
+    };
+
+    wakeRecognition.start();
 }
 
 document.getElementById("message")
