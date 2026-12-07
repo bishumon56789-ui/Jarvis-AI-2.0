@@ -152,7 +152,6 @@ button {
 
     <select id="model">
         <option value="openai/gpt-4o-mini">ChatGPT</option>
-        <option value="anthropic/claude-3.5-haiku">Claude</option>
         <option value="deepseek/deepseek-chat">DeepSeek</option>
         <option value="google/gemini-2.5-flash">Gemini</option>
         <option value="meta-llama/llama-3.3-70b-instruct">Llama</option>
@@ -198,6 +197,13 @@ let isSpeaking = false;
 
 function setStatus(text) {
     document.getElementById("statusText").textContent = text;
+}
+
+function openTargetUrl(url) {
+    const win = window.open(url, "_blank", "noopener,noreferrer");
+    if (!win || win.closed || typeof win.closed === "undefined") {
+        window.location.href = url;
+    }
 }
 
 function stopSpeaking() {
@@ -260,23 +266,24 @@ function runLocalCommand(rawText) {
         return `Aaj ${today} hai, Sir.`;
     }
 
+    if (q.includes("youtube")) {
+        openTargetUrl("https://www.youtube.com");
+        return "YouTube open kar diya hai.";
+    }
+
     if (q.startsWith("open ") || q.includes("kholo ")) {
         const target = q.replace(/^open\s+/i, "").replace(/kholo\s*/i, "").trim();
 
-        if (target.includes("youtube")) {
-            window.open("https://www.youtube.com", "_blank");
-            return "YouTube open kar diya hai.";
-        }
         if (target.includes("google")) {
-            window.open("https://www.google.com", "_blank");
+            openTargetUrl("https://www.google.com");
             return "Google open kar diya hai.";
         }
         if (target.includes("whatsapp")) {
-            window.open("https://web.whatsapp.com", "_blank");
+            openTargetUrl("https://web.whatsapp.com");
             return "WhatsApp open kar diya hai.";
         }
         if (target.startsWith("http://") || target.startsWith("https://")) {
-            window.open(target, "_blank");
+            openTargetUrl(target);
             return `${target} open kar diya hai.`;
         }
     }
@@ -284,7 +291,7 @@ function runLocalCommand(rawText) {
     if (q.startsWith("search ") || q.startsWith("google ")) {
         const searchTerm = q.replace(/^(search|google)\s+/i, "").trim();
         if (searchTerm) {
-            window.open("https://www.google.com/search?q=" + encodeURIComponent(searchTerm), "_blank");
+            openTargetUrl("https://www.google.com/search?q=" + encodeURIComponent(searchTerm));
             return `${searchTerm} ke liye Google search khol diya hai.`;
         }
     }
