@@ -192,8 +192,10 @@ const KEY_NAME = "jarvis_openrouter_key";
 const TAVILY_KEY_NAME = "jarvis_tavily_key";
 
 let wakeRecognition = null;
+let commandRecognition = null;
 let wakeEnabled = false;
 let isSpeaking = false;
+let isListeningCommand = false;
 
 function setStatus(text) {
     document.getElementById("statusText").textContent = text;
@@ -222,14 +224,18 @@ function stopSpeaking() {
         window.speechSynthesis.cancel();
     }
     isSpeaking = false;
+    isListeningCommand = false;
     setStatus("● SYSTEM ONLINE");
     if (wakeEnabled) {
-        setTimeout(() => startWakeLoop(), 300);
+        setTimeout(() => startWakeLoop(), 350);
     }
 }
 
-function speakText(text) {
-    if (!("speechSynthesis" in window)) return;
+function speakText(text, afterDoneCallback = null) {
+    if (!("speechSynthesis" in window)) {
+        if (afterDoneCallback) afterDoneCallback();
+        return;
+    }
     window.speechSynthesis.cancel();
     if (wakeRecognition) {
         try { wakeRecognition.stop(); } catch (e) {}
@@ -245,15 +251,23 @@ function speakText(text) {
 
     utter.onend = () => {
         isSpeaking = false;
-        setStatus(wakeEnabled ? "🟢 HEY JARVIS LISTENING" : "● SYSTEM ONLINE");
-        if (wakeEnabled) {
-            setTimeout(() => startWakeLoop(), 400);
+        if (afterDoneCallback) {
+            setTimeout(() => afterDoneCallback(), 250);
+        } else {
+            setStatus(wakeEnabled ? "🟢 HEY JARVIS LISTENING" : "● SYSTEM ONLINE");
+            if (wakeEnabled) {
+                setTimeout(() => startWakeLoop(), 400);
+            }
         }
     };
 
     utter.onerror = () => {
         isSpeaking = false;
-        setStatus("● SYSTEM ONLINE");
+        if (afterDoneCallback) {
+            setTimeout(() => afterDoneCallback(), 250);
+        } else {
+            setStatus("● SYSTEM ONLINE");
+        }
     };
 
     window.speechSynthesis.speak(utter);
@@ -469,32 +483,52 @@ function startVoice() {
         try { wakeRecognition.stop(); } catch (e) {}
     }
 
-    let recognition = new SpeechRecognition();
+    if (commandRecognition) {
+        try { commandRecognition.abort(); } catch (e) {}
+    }
 
-    recognition.lang = "hi-IN";
-    recognition.onstart = function() {
+    isListeningCommand = true;
+    commandRecognition = new SpeechRecognition();
+    commandRecognition.lang = "en-IN";
+    commandRecognition.interimResults = false;
+    commandRecognition.maxAlternatives = 1;
+
+    commandRecognition.onstart = function() {
         setStatus("🎤 LISTENING...");
     };
 
-    recognition.onresult = function(event) {
+    commandRecognition.onresult = function(event) {
+        isListeningCommand = false;
         let spoken = event.results[0][0].transcript;
         document.getElementById("message").value = spoken;
         sendMessage(spoken);
     };
 
-    recognition.onerror = function() {
-        setStatus("● SYSTEM ONLINE");
+    commandRecognition.onerror = function(event) {
+        isListeningCommand = false;
+        const errCode = event && event.error ? event.error : "failed";
+        setStatus("MIC ERR: " + errCode);
+        if (!isSpeaking && wakeEnabled) {
+            setTimeout(() => startWakeLoop(), 600);
+        }
     };
 
-    recognition.onend = function() {
+    commandRecognition.onend = function() {
+        const wasListening = isListeningCommand;
+        isListeningCommand = false;
         if (!isSpeaking && wakeEnabled) {
-            setTimeout(() => startWakeLoop(), 400);
+            setTimeout(() => startWakeLoop(), wasListening ? 450 : 300);
         } else if (!isSpeaking) {
             setStatus("● SYSTEM ONLINE");
         }
     };
 
-    try { recognition.start(); } catch (e) {}
+    try {
+        commandRecognition.start();
+    } catch (e) {
+        isListeningCommand = false;
+        setStatus("MIC ERR: start_failed");
+    }
 }
 
 function toggleWakeWord() {
@@ -521,8 +555,11 @@ function toggleWakeWord() {
 }
 
 function startWakeLoop() {
-    if (!wakeEnabled || isSpeaking) return;
+    if (!wakeEnabled || isSpeaking || isListeningCommand) return;
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (wakeRecognition) {
+        try { wakeRecognition.abort(); } catch (e) {}
+    }
     wakeRecognition = new SpeechRecognition();
     wakeRecognition.lang = "en-IN";
     wakeRecognition.continuous = true;
@@ -536,18 +573,17 @@ function startWakeLoop() {
             const heard = event.results[i][0].transcript.toLowerCase().trim();
             if (heard.includes("hey jarvis") || heard.includes("jarvis")) {
                 triggered = true;
-                speakText("Yes sir");
                 try { wakeRecognition.stop(); } catch (e) {}
-                setTimeout(() => {
+                speakText("Yes sir", () => {
                     startVoice();
-                }, 1350);
+                });
                 break;
             }
         }
     };
 
     wakeRecognition.onend = function() {
-        if (wakeEnabled && !isSpeaking) {
+        if (wakeEnabled && !isSpeaking && !isListeningCommand && !triggered) {
             setTimeout(() => startWakeLoop(), 400);
         }
     };
