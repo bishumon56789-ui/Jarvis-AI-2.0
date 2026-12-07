@@ -73,10 +73,25 @@ header {
     padding: 15px;
 }
 
+.orb-wrap {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    margin: 12px auto 8px;
+}
+
+#jarvisOrb {
+    width: 190px;
+    height: 190px;
+    border-radius: 50%;
+    background: radial-gradient(circle at center, rgba(0, 217, 255, 0.08), rgba(8, 13, 24, 0.95) 72%);
+    box-shadow: 0 0 28px rgba(0, 217, 255, 0.18);
+}
+
 .status {
     text-align: center;
     color: #00e5ff;
-    margin: 20px;
+    margin: 14px 10px 20px;
     font-weight: bold;
 }
 
@@ -91,8 +106,8 @@ select {
 }
 
 .chat {
-    height: 48vh;
-    min-height: 250px;
+    height: 44vh;
+    min-height: 230px;
     overflow-y: auto;
     background: #0e1728;
     border: 1px solid #173b59;
@@ -187,6 +202,10 @@ button {
 
 <div class="container">
 
+    <div class="orb-wrap">
+        <canvas id="jarvisOrb" width="220" height="220"></canvas>
+    </div>
+
     <div id="statusText" class="status">● SYSTEM ONLINE</div>
 
     <select id="model">
@@ -246,6 +265,123 @@ let isSpeakingNow = false;
 let autoListenEnabled = false;
 let activeTimerId = null;
 let wakeRestartTimer = null;
+let orbMode = "idle";
+
+(function initJarvisOrb() {
+    const canvas = document.getElementById("jarvisOrb");
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    const cx = canvas.width / 2;
+    const cy = canvas.height / 2;
+
+    const totalDots = 240;
+    const dots = [];
+    for (let i = 0; i < totalDots; i++) {
+        const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+        const y = 1 - (i / (totalDots - 1)) * 2;
+        const radiusAtY = Math.sqrt(Math.max(0, 1 - y * y));
+        const theta = goldenAngle * i;
+        dots.push({
+            bx: Math.cos(theta) * radiusAtY,
+            by: y,
+            bz: Math.sin(theta) * radiusAtY,
+            phase: i * 0.27
+        });
+    }
+
+    let t = 0;
+
+    function drawFrame() {
+        let speed = 0.012;
+        let baseRadius = 66;
+        let waveAmp = 4;
+        let hueBase = 192;
+
+        if (orbMode === "wake") {
+            speed = 0.02;
+            baseRadius = 69;
+            waveAmp = 6;
+            hueBase = 175;
+        } else if (orbMode === "listening") {
+            speed = 0.036;
+            baseRadius = 73;
+            waveAmp = 13;
+            hueBase = 195;
+        } else if (orbMode === "thinking") {
+            speed = 0.055;
+            baseRadius = 67;
+            waveAmp = 9;
+            hueBase = 265;
+        } else if (orbMode === "speaking") {
+            speed = 0.045;
+            baseRadius = 74;
+            waveAmp = 16;
+            hueBase = 325;
+        }
+
+        t += speed;
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        const rotY = t * 0.85;
+        const rotX = Math.sin(t * 0.5) * 0.55;
+
+        const cosY = Math.cos(rotY);
+        const sinY = Math.sin(rotY);
+        const cosX = Math.cos(rotX);
+        const sinX = Math.sin(rotX);
+
+        const projected = [];
+
+        for (let i = 0; i < dots.length; i++) {
+            const d = dots[i];
+
+            let x1 = d.bx * cosY - d.bz * sinY;
+            let z1 = d.bx * sinY + d.bz * cosY;
+            let y1 = d.by * cosX - z1 * sinX;
+            let z2 = d.by * sinX + z1 * cosX;
+
+            const pulse = Math.sin(t * 2.4 + d.phase) * waveAmp;
+            const r = baseRadius + pulse;
+
+            const depthScale = 1 + z2 * 0.28;
+            const px = cx + x1 * r * depthScale;
+            const py = cy + y1 * r * depthScale;
+            const size = Math.max(1.2, (1.8 + z2 * 1.1) * (orbMode === "speaking" ? 1.25 : 1));
+            const alpha = Math.min(0.95, Math.max(0.2, 0.55 + z2 * 0.35));
+            const hue = (hueBase + (y1 + 1) * 38 + t * 25) % 360;
+
+            projected.push({ px, py, size, alpha, hue, z: z2 });
+        }
+
+        projected.sort((a, b) => a.z - b.z);
+
+        for (let i = 0; i < projected.length; i++) {
+            const p = projected[i];
+            ctx.beginPath();
+            ctx.arc(p.px, p.py, p.size, 0, Math.PI * 2);
+            ctx.fillStyle = `hsla(${p.hue}, 95%, 64%, ${p.alpha})`;
+            ctx.fill();
+        }
+
+        requestAnimationFrame(drawFrame);
+    }
+
+    requestAnimationFrame(drawFrame);
+})();
+
+function syncOrbWithStatus(text) {
+    if (text.includes("SPEAKING")) {
+        orbMode = "speaking";
+    } else if (text.includes("LISTENING")) {
+        orbMode = "listening";
+    } else if (text.includes("THINKING")) {
+        orbMode = "thinking";
+    } else if (text.includes("HANDS-FREE")) {
+        orbMode = "wake";
+    } else {
+        orbMode = "idle";
+    }
+}
 
 function clearWakeRestartTimer() {
     if (wakeRestartTimer) {
@@ -256,6 +392,7 @@ function clearWakeRestartTimer() {
 
 function setStatus(text) {
     document.getElementById("statusText").textContent = text;
+    syncOrbWithStatus(text);
 }
 
 function updateHandsFreeUI() {
