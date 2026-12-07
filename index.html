@@ -154,6 +154,14 @@ button {
     color: white;
 }
 
+.secondary-btn {
+    width: 100%;
+    margin-top: 10px;
+    background: #112a40;
+    color: #9be7ff;
+    border: 1px solid #1c4d73;
+}
+
 .stop-btn {
     width: 100%;
     margin-top: 10px;
@@ -203,6 +211,18 @@ How can I help you today?</div>
         🎤 SPEAK TO JARVIS
     </button>
 
+    <button id="wakeBtn" class="voice" onclick="toggleWakeOnce()">
+        🎙️ ENABLE 'HEY JARVIS' WAKE WORD
+    </button>
+
+    <button id="autoListenBtn" class="secondary-btn" onclick="toggleAutoListen()">
+        🔁 AUTO-LISTEN AFTER REPLY: OFF
+    </button>
+
+    <button class="secondary-btn" onclick="clearChat()">
+        🧹 CLEAR CHAT
+    </button>
+
     <button class="stop-btn" onclick="stopSpeaking()">
         ⏹️ STOP VOICE REPLY
     </button>
@@ -219,9 +239,39 @@ const KEY_NAME = "jarvis_openrouter_key";
 const TAVILY_KEY_NAME = "jarvis_tavily_key";
 
 let activeRecognition = null;
+let wakeRecognition = null;
+let wakeArmed = false;
+let autoListenEnabled = false;
+let activeTimerId = null;
 
 function setStatus(text) {
     document.getElementById("statusText").textContent = text;
+}
+
+function updateWakeBtn() {
+    const btn = document.getElementById("wakeBtn");
+    if (!btn) return;
+    btn.textContent = wakeArmed
+        ? "🟢 HEY JARVIS READY (TAP TO OFF)"
+        : "🎙️ ENABLE 'HEY JARVIS' WAKE WORD";
+}
+
+function updateAutoListenBtn() {
+    const btn = document.getElementById("autoListenBtn");
+    if (!btn) return;
+    btn.textContent = autoListenEnabled
+        ? "🔁 AUTO-LISTEN AFTER REPLY: ON"
+        : "🔁 AUTO-LISTEN AFTER REPLY: OFF";
+}
+
+function toggleAutoListen() {
+    autoListenEnabled = !autoListenEnabled;
+    updateAutoListenBtn();
+}
+
+function clearChat() {
+    const chat = document.getElementById("chat");
+    chat.innerHTML = `<div class="message bot">Chat cleared, Sir. Ready for your next command.</div>`;
 }
 
 function openTargetUrl(url) {
@@ -243,6 +293,8 @@ function launchExternalApp(appUrl, fallbackUrl) {
 }
 
 function stopSpeaking() {
+    wakeArmed = false;
+    updateWakeBtn();
     if ("speechSynthesis" in window) {
         try { window.speechSynthesis.cancel(); } catch (e) {}
     }
@@ -250,11 +302,19 @@ function stopSpeaking() {
         try { activeRecognition.abort(); } catch (e) {}
         activeRecognition = null;
     }
+    if (wakeRecognition) {
+        try { wakeRecognition.abort(); } catch (e) {}
+        wakeRecognition = null;
+    }
     setStatus("● SYSTEM ONLINE");
 }
 
-function speakText(text) {
-    if (!("speechSynthesis" in window)) return;
+function speakText(text, onFinished = null) {
+    if (!("speechSynthesis" in window)) {
+        if (onFinished) onFinished();
+        else if (autoListenEnabled) setTimeout(() => startVoice(), 450);
+        return;
+    }
     try { window.speechSynthesis.cancel(); } catch (e) {}
 
     let cleanText = text.replace(/[*#_`]/g, "");
@@ -262,15 +322,58 @@ function speakText(text) {
     utter.lang = /[\u0900-\u097F]/.test(cleanText) ? "hi-IN" : "en-US";
     utter.rate = 1;
 
+    const afterSpeech = () => {
+        setStatus("● SYSTEM ONLINE");
+        if (onFinished) {
+            onFinished();
+        } else if (autoListenEnabled) {
+            setTimeout(() => startVoice(), 450);
+        }
+    };
+
     utter.onstart = () => setStatus("🔊 SPEAKING...");
-    utter.onend = () => setStatus("● SYSTEM ONLINE");
-    utter.onerror = () => setStatus("● SYSTEM ONLINE");
+    utter.onend = afterSpeech;
+    utter.onerror = afterSpeech;
 
     window.speechSynthesis.speak(utter);
 }
 
+function setQuickTimer(seconds, label) {
+    if (activeTimerId) {
+        clearTimeout(activeTimerId);
+        activeTimerId = null;
+    }
+    activeTimerId = setTimeout(() => {
+        activeTimerId = null;
+        const alertMsg = `Timer complete, Sir! ${label} ho gaya hai.`;
+        const chat = document.getElementById("chat");
+        const botAlert = document.createElement("div");
+        botAlert.className = "message bot";
+        botAlert.textContent = alertMsg;
+        chat.appendChild(botAlert);
+        chat.scrollTop = chat.scrollHeight;
+        speakText(alertMsg);
+    }, seconds * 1000);
+}
+
 function runLocalCommand(rawText) {
     const q = rawText.toLowerCase().trim();
+
+    if (/\b(clear chat|chat saaf|saaf karo)\b/i.test(q)) {
+        clearChat();
+        return "Chat clear kar di hai, Sir.";
+    }
+
+    const timerMatch = q.match(/\b(?:set\s+)?(?:timer|alarm)\s+(?:for\s+)?(\d+)\s*(second|seconds|sec|minute|minutes|min)\b/i);
+    if (timerMatch) {
+        const num = parseInt(timerMatch[1], 10);
+        const unit = timerMatch[2].toLowerCase();
+        const isMin = unit.startsWith("min");
+        const sec = isMin ? num * 60 : num;
+        const label = `${num} ${isMin ? "minute" : "second"}`;
+        setQuickTimer(sec, label);
+        return `${label} ka timer set kar diya hai, Sir.`;
+    }
 
     const asksTime =
         /\b(time|samay|kitne baje)\b/i.test(q) &&
@@ -520,6 +623,87 @@ function startVoice() {
     } catch (e) {
         activeRecognition = null;
         setStatus("MIC ERR: start_failed");
+    }
+}
+
+function toggleWakeOnce() {
+    const SpeechRecognition =
+        window.SpeechRecognition ||
+        window.webkitSpeechRecognition;
+
+    if (!SpeechRecognition) {
+        alert("Is browser mein wake word support nahi hai.");
+        return;
+    }
+
+    if (wakeArmed) {
+        wakeArmed = false;
+        updateWakeBtn();
+        if (wakeRecognition) {
+            try { wakeRecognition.abort(); } catch (e) {}
+            wakeRecognition = null;
+        }
+        setStatus("● SYSTEM ONLINE");
+        return;
+    }
+
+    wakeArmed = true;
+    updateWakeBtn();
+    setStatus("🟢 SAY 'HEY JARVIS' ONCE...");
+
+    if (wakeRecognition) {
+        try { wakeRecognition.abort(); } catch (e) {}
+        wakeRecognition = null;
+    }
+
+    const wRec = new SpeechRecognition();
+    wakeRecognition = wRec;
+    wRec.lang = "en-IN";
+    wRec.interimResults = true;
+    wRec.maxAlternatives = 1;
+
+    let heardWake = false;
+
+    wRec.onresult = (event) => {
+        if (heardWake) return;
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+            const txt = event.results[i][0].transcript.toLowerCase().trim();
+            if (txt.includes("hey jarvis") || txt.includes("jarvis")) {
+                heardWake = true;
+                wakeArmed = false;
+                updateWakeBtn();
+                try { wRec.stop(); } catch (e) {}
+                speakText("Yes sir", () => {
+                    startVoice();
+                });
+                break;
+            }
+        }
+    };
+
+    wRec.onerror = () => {
+        wakeArmed = false;
+        updateWakeBtn();
+        setStatus("● SYSTEM ONLINE");
+    };
+
+    wRec.onend = () => {
+        if (wakeRecognition === wRec) {
+            wakeRecognition = null;
+        }
+        if (!heardWake) {
+            wakeArmed = false;
+            updateWakeBtn();
+            setStatus("● SYSTEM ONLINE");
+        }
+    };
+
+    try {
+        wRec.start();
+    } catch (e) {
+        wakeArmed = false;
+        updateWakeBtn();
+        setStatus("● SYSTEM ONLINE");
     }
 }
 
