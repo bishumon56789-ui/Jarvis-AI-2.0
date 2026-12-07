@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>JARVIS AI 2.0</title>
+
+<style>
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    background: #080d18;
+    color: white;
+    font-family: Arial, sans-serif;
+}
+
+header {
+    text-align: center;
+    padding: 25px 10px;
+    border-bottom: 1px solid #163c5b;
+}
+
+.logo {
+    font-size: 35px;
+    color: #00d9ff;
+    font-weight: bold;
+    letter-spacing: 4px;
+    text-shadow: 0 0 20px #00d9ff;
+}
+
+.subtitle {
+    color: #7caecb;
+    margin-top: 8px;
+}
+
+.container {
+    max-width: 700px;
+    margin: auto;
+    padding: 15px;
+}
+
+.status {
+    text-align: center;
+    color: #00e5ff;
+    margin: 20px;
+}
+
+select {
+    width: 100%;
+    padding: 15px;
+    background: #111d30;
+    color: white;
+    border: 1px solid #087ca5;
+    border-radius: 10px;
+    font-size: 16px;
+}
+
+.chat {
+    height: 48vh;
+    min-height: 250px;
+    overflow-y: auto;
+    background: #0e1728;
+    border: 1px solid #173b59;
+    border-radius: 15px;
+    padding: 15px;
+    margin-top: 18px;
+}
+
+.message {
+    padding: 12px;
+    margin: 10px 0;
+    border-radius: 10px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+
+.user {
+    background: #123d5b;
+    text-align: right;
+}
+
+.bot {
+    background: #17283d;
+    border-left: 3px solid #00d9ff;
+}
+
+.input-area {
+    display: flex;
+    gap: 8px;
+    margin-top: 15px;
+}
+
+input {
+    flex: 1;
+    min-width: 0;
+    padding: 15px;
+    border-radius: 10px;
+    border: 1px solid #087ca5;
+    background: #111d30;
+    color: white;
+    font-size: 15px;
+}
+
+button {
+    border: none;
+    border-radius: 10px;
+    padding: 13px;
+    background: #00bfe9;
+    color: #00101a;
+    font-weight: bold;
+    cursor: pointer;
+}
+
+.voice {
+    width: 100%;
+    margin-top: 12px;
+    background: #153c59;
+    color: white;
+}
+
+.footer {
+    text-align: center;
+    color: #52748e;
+    padding: 25px;
+    font-size: 12px;
+}
+</style>
+</head>
+
+<body>
+
+<header>
+    <div class="logo">J.A.R.V.I.S</div>
+    <div class="subtitle">ARTIFICIAL INTELLIGENCE 2.0</div>
+</header>
+
+<div class="container">
+
+    <div class="status">● SYSTEM ONLINE</div>
+
+    <select id="model">
+        <option value="openai">ChatGPT</option>
+        <option value="claude">Claude</option>
+        <option value="deepseek">DeepSeek</option>
+        <option value="gemini">Gemini</option>
+        <option value="llama">Llama</option>
+    </select>
+
+    <div class="chat" id="chat">
+        <div class="message bot">
+            Hello Sir! I am JARVIS AI 2.0.<br>
+            Your personal AI assistant is ready.<br>
+            How can I help you today?
+        </div>
+    </div>
+
+    <div class="input-area">
+        <input id="message" type="text"
+        placeholder="Ask JARVIS anything...">
+
+        <button onclick="sendMessage()">SEND</button>
+    </div>
+
+    <button class="voice" onclick="startVoice()">
+        🎤 SPEAK TO JARVIS
+    </button>
+
+</div>
+
+<div class="footer">
+    JARVIS AI 2.0 | POWERED BY OPENROUTER
+</div>
+
+<script>
+
+function sendMessage() {
+
+    let input = document.getElementById("message");
+    let chat = document.getElementById("chat");
+
+    let text = input.value.trim();
+
+    if (!text) return;
+
+    let user = document.createElement("div");
+    user.className = "message user";
+    user.textContent = text;
+    chat.appendChild(user);
+
+    let bot = document.createElement("div");
+    bot.className = "message bot";
+    bot.textContent = "JARVIS interface is ready. AI connection will be activated in the next step.";
+
+    chat.appendChild(bot);
+
+    input.value = "";
+    chat.scrollTop = chat.scrollHeight;
+}
+
+function startVoice() {
+
+    const SpeechRecognition =
+        window.SpeechRecognition ||
+        window.webkitSpeechRecognition;
+
+    if (!SpeechRecognition) {
+        alert("Voice recognition is not supported in this browser.");
+        return;
+    }
+
+    let recognition = new SpeechRecognition();
+
+    recognition.lang = "hi-IN";
+    recognition.onresult = function(event) {
+        document.getElementById("message").value =
+        event.results[0][0].transcript;
+    };
+
+    recognition.start();
+}
+
+document.getElementById("message")
+.addEventListener("keydown", function(event) {
+    if (event.key === "Enter") sendMessage();
+});
+
+</script>
+
+</body>
+</html>
