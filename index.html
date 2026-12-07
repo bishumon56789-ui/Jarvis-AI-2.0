@@ -296,12 +296,20 @@ function speakText(text, afterDoneCallback = null) {
 function runLocalCommand(rawText) {
     const q = rawText.toLowerCase().trim();
 
-    if (q.includes("time") || q.includes("samay") || q.includes("kitne baje")) {
+    const asksTime =
+        /\b(time|samay|kitne baje)\b/i.test(q) &&
+        !/\b(nahin|nhi|mat|not)\b/i.test(q);
+
+    if (asksTime) {
         const now = new Date().toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" });
         return `Abhi ${now} baj rahe hain, Sir.`;
     }
 
-    if (q.includes("date") || q.includes("tarikh") || q.includes("aaj kya")) {
+    const asksDate =
+        /\b(date|tarikh)\b/i.test(q) ||
+        /\baaj kya (din|tarikh|date)\b/i.test(q);
+
+    if (asksDate) {
         const today = new Date().toLocaleDateString("en-IN", {
             weekday: "long",
             day: "numeric",
@@ -311,30 +319,30 @@ function runLocalCommand(rawText) {
         return `Aaj ${today} hai, Sir.`;
     }
 
-    if (q.includes("youtube")) {
+    if (/\byoutube\b/i.test(q)) {
         launchExternalApp("vnd.youtube://", "https://www.youtube.com");
         return "YouTube open kar diya hai.";
     }
 
-    if (q.includes("whatsapp")) {
+    if (/\bwhatsapp\b/i.test(q)) {
         launchExternalApp("whatsapp://", "https://web.whatsapp.com");
         return "WhatsApp open kar diya hai.";
     }
 
-    if (q.includes("instagram")) {
+    if (/\binstagram\b/i.test(q)) {
         launchExternalApp("instagram://app", "https://www.instagram.com");
         return "Instagram open kar diya hai.";
     }
 
-    if (q.includes("free fire")) {
+    if (/\bfree fire\b/i.test(q)) {
         launchExternalApp("intent://#Intent;package=com.dts.freefiremax;end", "https://ff.garena.com");
         return "Free Fire open kar diya hai.";
     }
 
-    if (q.startsWith("open ") || q.includes("kholo ")) {
-        const target = q.replace(/^open\s+/i, "").replace(/kholo\s*/i, "").trim();
+    if (q.startsWith("open ") || /\bkholo\b/i.test(q)) {
+        const target = q.replace(/^open\s+/i, "").replace(/\bkholo\b/i, "").trim();
 
-        if (target.includes("google")) {
+        if (/\bgoogle\b/i.test(target)) {
             openTargetUrl("https://www.google.com");
             return "Google open kar diya hai.";
         }
