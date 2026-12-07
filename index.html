@@ -142,11 +142,11 @@ button {
     <div class="status">● SYSTEM ONLINE</div>
 
     <select id="model">
-        <option value="openai">ChatGPT</option>
-        <option value="claude">Claude</option>
-        <option value="deepseek">DeepSeek</option>
-        <option value="gemini">Gemini</option>
-        <option value="llama">Llama</option>
+        <option value="openai/gpt-4o-mini">ChatGPT</option>
+        <option value="anthropic/claude-3.5-haiku">Claude</option>
+        <option value="deepseek/deepseek-chat">DeepSeek</option>
+        <option value="google/gemini-2.0-flash-001">Gemini</option>
+        <option value="meta-llama/llama-3.3-70b-instruct">Llama</option>
     </select>
 
     <div class="chat" id="chat">
@@ -176,27 +176,60 @@ button {
 
 <script>
 
-function sendMessage() {
+const KEY_NAME = "jarvis_openrouter_key";
+
+async function sendMessage() {
 
     let input = document.getElementById("message");
     let chat = document.getElementById("chat");
+    let model = document.getElementById("model");
 
     let text = input.value.trim();
 
     if (!text) return;
+
+    let apiKey = localStorage.getItem(KEY_NAME);
+    if (!apiKey) {
+        apiKey = prompt("Apni OpenRouter API Key daalein:");
+        if (!apiKey || !apiKey.trim()) return;
+        apiKey = apiKey.trim();
+        localStorage.setItem(KEY_NAME, apiKey);
+    }
 
     let user = document.createElement("div");
     user.className = "message user";
     user.textContent = text;
     chat.appendChild(user);
 
+    input.value = "";
+
     let bot = document.createElement("div");
     bot.className = "message bot";
-    bot.textContent = "JARVIS interface is ready. AI connection will be activated in the next step.";
-
+    bot.textContent = "Thinking...";
     chat.appendChild(bot);
+    chat.scrollTop = chat.scrollHeight;
 
-    input.value = "";
+    try {
+        let res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+            method: "POST",
+            headers: {
+                "Authorization": "Bearer " + apiKey,
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+                model: model.value,
+                messages: [{ role: "user", content: text }]
+            })
+        });
+
+        let data = await res.json();
+        bot.textContent = res.ok
+            ? (data.choices?.[0]?.message?.content || "No reply")
+            : ("Error: " + (data.error?.message || "API failed"));
+    } catch (err) {
+        bot.textContent = "Network Error: " + err.message;
+    }
+
     chat.scrollTop = chat.scrollHeight;
 }
 
