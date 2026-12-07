@@ -554,6 +554,50 @@ function setQuickTimer(seconds, label) {
     }, seconds * 1000);
 }
 
+function appendMediaMessage(htmlContent, speakSummary) {
+    const chat = document.getElementById("chat");
+    const botMsg = document.createElement("div");
+    botMsg.className = "message bot";
+    botMsg.innerHTML = htmlContent;
+    chat.appendChild(botMsg);
+    chat.scrollTop = chat.scrollHeight;
+    if (speakSummary) speakText(speakSummary);
+}
+
+function runMediaCommand(rawText) {
+    const trimmed = rawText.trim();
+
+    const genMatch = trimmed.match(/^(?:generate\s+(?:image|photo|pic)\s+(?:of\s+)?|create\s+image\s+(?:of\s+)?|(.+?)\s+ki\s+(?:photo|image|tasveer)\s+banao)$/i);
+    if (genMatch) {
+        const promptText = (genMatch[1] || trimmed.replace(/^(?:generate|create)\s+(?:image|photo|pic)\s+(?:of\s+)?/i, "")).trim();
+        if (promptText) {
+            const safePrompt = promptText.replace(/"/g, "&quot;");
+            const imgUrl = "https://image.pollinations.ai/prompt/" + encodeURIComponent(promptText) + "?nologo=true";
+            appendMediaMessage(
+                `<div><b>Generated Photo:</b> ${safePrompt}</div><img src="${imgUrl}" alt="${safePrompt}" style="width:100%;max-width:340px;border-radius:12px;margin-top:8px;display:block;">`,
+                `${promptText} ki photo bana di hai, Sir.`
+            );
+            return true;
+        }
+    }
+
+    const showMatch = trimmed.match(/^(?:show\s+(?:me\s+)?(?:photo|image|pic)\s+(?:of\s+)?|photo\s+(?:of\s+)?|(.+?)\s+ki\s+(?:photo|image|tasveer)(?:\s+dikhao|\s+bhejo)?)$/i);
+    if (showMatch) {
+        const subject = (showMatch[1] || trimmed.replace(/^(?:show\s+(?:me\s+)?(?:photo|image|pic)\s+(?:of\s+)?|photo\s+(?:of\s+)?)/i, "").replace(/\s+ki\s+(?:photo|image|tasveer)(?:\s+dikhao|\s+bhejo)?$/i, "")).trim();
+        if (subject) {
+            const imgSearchUrl = "https://www.google.com/search?tbm=isch&q=" + encodeURIComponent(subject);
+            const safeSub = subject.replace(/"/g, "&quot;");
+            appendMediaMessage(
+                `<div><b>Photo Results:</b> ${safeSub}</div><div style="margin-top:8px;"><a href="${imgSearchUrl}" target="_blank" rel="noopener noreferrer" style="color:#00e5ff;font-weight:bold;">🖼️ Google Images par "${safeSub}" ki photos dekhein</a></div>`,
+                `${subject} ki photos ka link de diya hai, Sir.`
+            );
+            return true;
+        }
+    }
+
+    return false;
+}
+
 function runLocalCommand(rawText) {
     const trimmed = rawText.trim();
     const q = trimmed.toLowerCase();
@@ -710,7 +754,7 @@ async function sendMessage(overrideText = "") {
     user.textContent = text;
     chat.appendChild(user);
 
-    if (!overrideText) input.value = "";
+    input.value = "";
 
     const localReply = runLocalCommand(text);
     if (localReply) {
@@ -720,6 +764,10 @@ async function sendMessage(overrideText = "") {
         chat.appendChild(botLocal);
         chat.scrollTop = chat.scrollHeight;
         speakText(localReply);
+        return;
+    }
+
+    if (runMediaCommand(text)) {
         return;
     }
 
