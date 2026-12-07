@@ -227,7 +227,7 @@ How can I help you today?</div>
     </div>
 
     <button id="handsFreeBtn" class="voice" onclick="toggleHandsFreeWake()">
-        🎙️ HANDS-FREE WAKE: OFF
+        🎙️ HANDS-FREE WAKE: AUTO
     </button>
 
     <button class="voice" onclick="startVoice()">
@@ -259,7 +259,8 @@ const TAVILY_KEY_NAME = "jarvis_tavily_key";
 
 let commandRecognition = null;
 let wakeRecognition = null;
-let handsFreeEnabled = false;
+let handsFreeEnabled = true;
+let userStoppedWake = false;
 let isBusyWithCommand = false;
 let isSpeakingNow = false;
 let autoListenEnabled = false;
@@ -399,8 +400,8 @@ function updateHandsFreeUI() {
     const btn = document.getElementById("handsFreeBtn");
     if (!btn) return;
     btn.textContent = handsFreeEnabled
-        ? "🟢 HANDS-FREE WAKE: ON (SAY 'HEY JARVIS')"
-        : "🎙️ HANDS-FREE WAKE: OFF";
+        ? "🟢 HANDS-FREE WAKE: AUTO ON (TAP TO PAUSE)"
+        : "🎙️ HANDS-FREE WAKE: OFF (TAP TO ON)";
 }
 
 function updateAutoListenBtn() {
@@ -439,9 +440,29 @@ function launchExternalApp(appUrl, fallbackUrl) {
     }
 }
 
+async function copyToClipboardSafe(textToCopy) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+        try {
+            await navigator.clipboard.writeText(textToCopy);
+            return true;
+        } catch (e) {}
+    }
+    try {
+        const tempArea = document.createElement("textarea");
+        tempArea.value = textToCopy;
+        document.body.appendChild(tempArea);
+        tempArea.select();
+        document.execCommand("copy");
+        document.body.removeChild(tempArea);
+        return true;
+    } catch (e) {
+        return false;
+    }
+}
+
 function resumeHandsFreeIfNeeded(delayMs = 700) {
     clearWakeRestartTimer();
-    if (!handsFreeEnabled || isBusyWithCommand || isSpeakingNow) {
+    if (!handsFreeEnabled || userStoppedWake || isBusyWithCommand || isSpeakingNow) {
         if (!isSpeakingNow && !isBusyWithCommand) {
             setStatus(handsFreeEnabled ? "🟢 HANDS-FREE: SAY 'HEY JARVIS'" : "● SYSTEM ONLINE");
         }
@@ -456,6 +477,7 @@ function resumeHandsFreeIfNeeded(delayMs = 700) {
 function stopSpeaking() {
     clearWakeRestartTimer();
     handsFreeEnabled = false;
+    userStoppedWake = true;
     isBusyWithCommand = false;
     isSpeakingNow = false;
     updateHandsFreeUI();
@@ -533,7 +555,22 @@ function setQuickTimer(seconds, label) {
 }
 
 function runLocalCommand(rawText) {
-    const q = rawText.toLowerCase().trim();
+    const trimmed = rawText.trim();
+    const q = trimmed.toLowerCase();
+
+    const copyMatch = trimmed.match(/^(?:copy|clip)\s+(.+)$/i);
+    if (copyMatch) {
+        const payload = copyMatch[1].trim();
+        copyToClipboardSafe(payload);
+        return `Clipboard mein copy kar diya hai, Sir: "${payload}"`;
+    }
+
+    const callMatch = q.match(/^(?:call|dial)\s+([0-9+\-\s]{5,})$/i);
+    if (callMatch) {
+        const phoneNum = callMatch[1].replace(/\s+/g, "");
+        window.location.href = "tel:" + encodeURIComponent(phoneNum);
+        return `Dialer open kar diya hai: ${phoneNum}`;
+    }
 
     if (/\b(clear chat|chat saaf|saaf karo)\b/i.test(q)) {
         clearChat();
@@ -818,14 +855,13 @@ function startVoice() {
 
 function startContinuousWake() {
     clearWakeRestartTimer();
-    if (!handsFreeEnabled || isBusyWithCommand || isSpeakingNow) return;
+    if (!handsFreeEnabled || userStoppedWake || isBusyWithCommand || isSpeakingNow) return;
 
     const SpeechRecognition =
         window.SpeechRecognition ||
         window.webkitSpeechRecognition;
 
     if (!SpeechRecognition) {
-        alert("Is browser mein wake word support nahi hai.");
         handsFreeEnabled = false;
         updateHandsFreeUI();
         return;
@@ -845,13 +881,13 @@ function startContinuousWake() {
     wRec.maxAlternatives = 1;
 
     wRec.onstart = () => {
-        if (handsFreeEnabled && !isBusyWithCommand && !isSpeakingNow) {
+        if (handsFreeEnabled && !userStoppedWake && !isBusyWithCommand && !isSpeakingNow) {
             setStatus("🟢 HANDS-FREE: SAY 'HEY JARVIS'");
         }
     };
 
     wRec.onresult = (event) => {
-        if (triggeredWake || !handsFreeEnabled || isBusyWithCommand || isSpeakingNow) return;
+        if (triggeredWake || !handsFreeEnabled || userStoppedWake || isBusyWithCommand || isSpeakingNow) return;
         for (let i = event.resultIndex; i < event.results.length; i++) {
             const heard = event.results[i][0].transcript.toLowerCase().trim();
             if (heard.includes("hey jarvis") || heard.includes("jarvis")) {
@@ -870,19 +906,17 @@ function startContinuousWake() {
         if (wakeRecognition === wRec) wakeRecognition = null;
         const errCode = event && event.error ? event.error : "failed";
         if (errCode === "not-allowed" || errCode === "service-not-allowed") {
-            handsFreeEnabled = false;
-            updateHandsFreeUI();
-            setStatus("MIC ERR: permission_denied");
+            setStatus("⚠️ TAP SCREEN FOR HANDS-FREE MIC");
             return;
         }
-        if (handsFreeEnabled && !isBusyWithCommand && !isSpeakingNow && !triggeredWake) {
+        if (handsFreeEnabled && !userStoppedWake && !isBusyWithCommand && !isSpeakingNow && !triggeredWake) {
             wakeRestartTimer = setTimeout(() => startContinuousWake(), 1500);
         }
     };
 
     wRec.onend = () => {
         if (wakeRecognition === wRec) wakeRecognition = null;
-        if (handsFreeEnabled && !isBusyWithCommand && !isSpeakingNow && !triggeredWake) {
+        if (handsFreeEnabled && !userStoppedWake && !isBusyWithCommand && !isSpeakingNow && !triggeredWake) {
             wakeRestartTimer = setTimeout(() => startContinuousWake(), 1200);
         }
     };
@@ -890,7 +924,7 @@ function startContinuousWake() {
     try {
         wRec.start();
     } catch (e) {
-        if (handsFreeEnabled && !isBusyWithCommand && !isSpeakingNow) {
+        if (handsFreeEnabled && !userStoppedWake && !isBusyWithCommand && !isSpeakingNow) {
             wakeRestartTimer = setTimeout(() => startContinuousWake(), 1500);
         }
     }
@@ -899,6 +933,7 @@ function startContinuousWake() {
 function toggleHandsFreeWake() {
     clearWakeRestartTimer();
     handsFreeEnabled = !handsFreeEnabled;
+    userStoppedWake = !handsFreeEnabled;
     updateHandsFreeUI();
 
     if (handsFreeEnabled) {
@@ -919,6 +954,34 @@ function toggleHandsFreeWake() {
     }
 }
 
+async function autoBootHandsFree() {
+    updateHandsFreeUI();
+    let micState = "prompt";
+    if (navigator.permissions && navigator.permissions.query) {
+        try {
+            const perm = await navigator.permissions.query({ name: "microphone" });
+            micState = perm.state;
+        } catch (e) {}
+    }
+
+    if (micState === "granted") {
+        handsFreeEnabled = true;
+        userStoppedWake = false;
+        updateHandsFreeUI();
+        setTimeout(() => startContinuousWake(), 400);
+    } else {
+        setStatus("⚠️ TAP ANYWHERE FOR HANDS-FREE");
+    }
+
+    const unlockOnce = () => {
+        if (handsFreeEnabled && !userStoppedWake && !wakeRecognition && !isBusyWithCommand && !isSpeakingNow) {
+            startContinuousWake();
+        }
+    };
+
+    document.addEventListener("pointerdown", unlockOnce, { passive: true });
+}
+
 document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
         clearWakeRestartTimer();
@@ -926,7 +989,7 @@ document.addEventListener("visibilitychange", () => {
             try { wakeRecognition.abort(); } catch (e) {}
             wakeRecognition = null;
         }
-    } else if (handsFreeEnabled && !isBusyWithCommand && !isSpeakingNow) {
+    } else if (handsFreeEnabled && !userStoppedWake && !isBusyWithCommand && !isSpeakingNow) {
         wakeRestartTimer = setTimeout(() => startContinuousWake(), 800);
     }
 });
@@ -935,6 +998,8 @@ document.getElementById("message")
 .addEventListener("keydown", function(event) {
     if (event.key === "Enter") sendMessage();
 });
+
+window.addEventListener("DOMContentLoaded", autoBootHandsFree);
 
 </script>
 
