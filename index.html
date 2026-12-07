@@ -145,7 +145,7 @@ button {
         <option value="openai/gpt-4o-mini">ChatGPT</option>
         <option value="anthropic/claude-3.5-haiku">Claude</option>
         <option value="deepseek/deepseek-chat">DeepSeek</option>
-        <option value="google/gemini-2.0-flash-001">Gemini</option>
+        <option value="google/gemini-2.5-flash">Gemini</option>
         <option value="meta-llama/llama-3.3-70b-instruct">Llama</option>
     </select>
 
@@ -177,6 +177,17 @@ button {
 <script>
 
 const KEY_NAME = "jarvis_openrouter_key";
+
+function speakText(text) {
+    if (!("speechSynthesis" in window)) return;
+    window.speechSynthesis.cancel();
+
+    let cleanText = text.replace(/[*#_`]/g, "");
+    let utter = new SpeechSynthesisUtterance(cleanText);
+    utter.lang = /[\u0900-\u097F]/.test(cleanText) ? "hi-IN" : "en-US";
+    utter.rate = 1;
+    window.speechSynthesis.speak(utter);
+}
 
 async function sendMessage() {
 
@@ -223,9 +234,13 @@ async function sendMessage() {
         });
 
         let data = await res.json();
-        bot.textContent = res.ok
-            ? (data.choices?.[0]?.message?.content || "No reply")
-            : ("Error: " + (data.error?.message || "API failed"));
+        if (res.ok) {
+            let reply = data.choices?.[0]?.message?.content || "No reply";
+            bot.textContent = reply;
+            speakText(reply);
+        } else {
+            bot.textContent = "Error: " + (data.error?.message || "API failed");
+        }
     } catch (err) {
         bot.textContent = "Network Error: " + err.message;
     }
