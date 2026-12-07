@@ -207,12 +207,12 @@ How can I help you today?</div>
         <button onclick="sendMessage()">SEND</button>
     </div>
 
-    <button class="voice" onclick="startVoice()">
-        🎤 SPEAK TO JARVIS
+    <button id="handsFreeBtn" class="voice" onclick="toggleHandsFreeWake()">
+        🎙️ HANDS-FREE WAKE: OFF
     </button>
 
-    <button id="wakeBtn" class="voice" onclick="toggleWakeOnce()">
-        🎙️ ENABLE 'HEY JARVIS' WAKE WORD
+    <button class="voice" onclick="startVoice()">
+        🎤 SPEAK TO JARVIS
     </button>
 
     <button id="autoListenBtn" class="secondary-btn" onclick="toggleAutoListen()">
@@ -238,22 +238,32 @@ How can I help you today?</div>
 const KEY_NAME = "jarvis_openrouter_key";
 const TAVILY_KEY_NAME = "jarvis_tavily_key";
 
-let activeRecognition = null;
+let commandRecognition = null;
 let wakeRecognition = null;
-let wakeArmed = false;
+let handsFreeEnabled = false;
+let isBusyWithCommand = false;
+let isSpeakingNow = false;
 let autoListenEnabled = false;
 let activeTimerId = null;
+let wakeRestartTimer = null;
+
+function clearWakeRestartTimer() {
+    if (wakeRestartTimer) {
+        clearTimeout(wakeRestartTimer);
+        wakeRestartTimer = null;
+    }
+}
 
 function setStatus(text) {
     document.getElementById("statusText").textContent = text;
 }
 
-function updateWakeBtn() {
-    const btn = document.getElementById("wakeBtn");
+function updateHandsFreeUI() {
+    const btn = document.getElementById("handsFreeBtn");
     if (!btn) return;
-    btn.textContent = wakeArmed
-        ? "🟢 HEY JARVIS READY (TAP TO OFF)"
-        : "🎙️ ENABLE 'HEY JARVIS' WAKE WORD";
+    btn.textContent = handsFreeEnabled
+        ? "🟢 HANDS-FREE WAKE: ON (SAY 'HEY JARVIS')"
+        : "🎙️ HANDS-FREE WAKE: OFF";
 }
 
 function updateAutoListenBtn() {
@@ -292,15 +302,33 @@ function launchExternalApp(appUrl, fallbackUrl) {
     }
 }
 
+function resumeHandsFreeIfNeeded(delayMs = 700) {
+    clearWakeRestartTimer();
+    if (!handsFreeEnabled || isBusyWithCommand || isSpeakingNow) {
+        if (!isSpeakingNow && !isBusyWithCommand) {
+            setStatus(handsFreeEnabled ? "🟢 HANDS-FREE: SAY 'HEY JARVIS'" : "● SYSTEM ONLINE");
+        }
+        return;
+    }
+    setStatus("🟢 HANDS-FREE: SAY 'HEY JARVIS'");
+    wakeRestartTimer = setTimeout(() => {
+        startContinuousWake();
+    }, delayMs);
+}
+
 function stopSpeaking() {
-    wakeArmed = false;
-    updateWakeBtn();
+    clearWakeRestartTimer();
+    handsFreeEnabled = false;
+    isBusyWithCommand = false;
+    isSpeakingNow = false;
+    updateHandsFreeUI();
+
     if ("speechSynthesis" in window) {
         try { window.speechSynthesis.cancel(); } catch (e) {}
     }
-    if (activeRecognition) {
-        try { activeRecognition.abort(); } catch (e) {}
-        activeRecognition = null;
+    if (commandRecognition) {
+        try { commandRecognition.abort(); } catch (e) {}
+        commandRecognition = null;
     }
     if (wakeRecognition) {
         try { wakeRecognition.abort(); } catch (e) {}
@@ -311,23 +339,34 @@ function stopSpeaking() {
 
 function speakText(text, onFinished = null) {
     if (!("speechSynthesis" in window)) {
+        isSpeakingNow = false;
         if (onFinished) onFinished();
-        else if (autoListenEnabled) setTimeout(() => startVoice(), 450);
+        else if (autoListenEnabled) startVoice();
+        else resumeHandsFreeIfNeeded(600);
         return;
     }
-    try { window.speechSynthesis.cancel(); } catch (e) {}
 
+    try { window.speechSynthesis.cancel(); } catch (e) {}
+    if (wakeRecognition) {
+        try { wakeRecognition.stop(); } catch (e) {}
+        wakeRecognition = null;
+    }
+
+    isSpeakingNow = true;
     let cleanText = text.replace(/[*#_`]/g, "");
     let utter = new SpeechSynthesisUtterance(cleanText);
     utter.lang = /[\u0900-\u097F]/.test(cleanText) ? "hi-IN" : "en-US";
     utter.rate = 1;
 
     const afterSpeech = () => {
-        setStatus("● SYSTEM ONLINE");
+        isSpeakingNow = false;
         if (onFinished) {
             onFinished();
         } else if (autoListenEnabled) {
+            setStatus("● SYSTEM ONLINE");
             setTimeout(() => startVoice(), 450);
+        } else {
+            resumeHandsFreeIfNeeded(700);
         }
     };
 
@@ -560,11 +599,11 @@ async function sendMessage(overrideText = "") {
             speakText(reply);
         } else {
             bot.textContent = "Error: " + (data.error?.message || "API failed");
-            setStatus("● SYSTEM ONLINE");
+            resumeHandsFreeIfNeeded(600);
         }
     } catch (err) {
         bot.textContent = "Network Error: " + err.message;
-        setStatus("● SYSTEM ONLINE");
+        resumeHandsFreeIfNeeded(600);
     }
 
     chat.scrollTop = chat.scrollHeight;
@@ -577,20 +616,30 @@ function startVoice() {
 
     if (!SpeechRecognition) {
         alert("Voice recognition is not supported in this browser.");
+        isBusyWithCommand = false;
         return;
     }
+
+    clearWakeRestartTimer();
+    isBusyWithCommand = true;
 
     if ("speechSynthesis" in window) {
         try { window.speechSynthesis.cancel(); } catch (e) {}
     }
 
-    if (activeRecognition) {
-        try { activeRecognition.abort(); } catch (e) {}
-        activeRecognition = null;
+    if (wakeRecognition) {
+        try { wakeRecognition.stop(); } catch (e) {}
+        wakeRecognition = null;
     }
 
+    if (commandRecognition) {
+        try { commandRecognition.abort(); } catch (e) {}
+        commandRecognition = null;
+    }
+
+    let gotSpokenResult = false;
     const rec = new SpeechRecognition();
-    activeRecognition = rec;
+    commandRecognition = rec;
     rec.lang = "en-IN";
     rec.interimResults = false;
     rec.maxAlternatives = 1;
@@ -598,80 +647,79 @@ function startVoice() {
     rec.onstart = () => setStatus("🎤 LISTENING...");
 
     rec.onresult = (event) => {
+        gotSpokenResult = true;
+        isBusyWithCommand = false;
         const spoken = event.results[0][0].transcript;
         document.getElementById("message").value = spoken;
         sendMessage(spoken);
     };
 
     rec.onerror = (event) => {
-        activeRecognition = null;
-        setStatus("MIC ERR: " + (event && event.error ? event.error : "failed"));
+        if (commandRecognition === rec) commandRecognition = null;
+        isBusyWithCommand = false;
+        const errCode = event && event.error ? event.error : "failed";
+        setStatus("MIC ERR: " + errCode);
+        resumeHandsFreeIfNeeded(1200);
     };
 
     rec.onend = () => {
-        if (activeRecognition === rec) {
-            activeRecognition = null;
-        }
-        const cur = document.getElementById("statusText").textContent;
-        if (cur.startsWith("🎤")) {
-            setStatus("● SYSTEM ONLINE");
+        if (commandRecognition === rec) commandRecognition = null;
+        if (!gotSpokenResult) {
+            isBusyWithCommand = false;
+            resumeHandsFreeIfNeeded(1000);
         }
     };
 
     try {
         rec.start();
     } catch (e) {
-        activeRecognition = null;
+        isBusyWithCommand = false;
         setStatus("MIC ERR: start_failed");
+        resumeHandsFreeIfNeeded(1200);
     }
 }
 
-function toggleWakeOnce() {
+function startContinuousWake() {
+    clearWakeRestartTimer();
+    if (!handsFreeEnabled || isBusyWithCommand || isSpeakingNow) return;
+
     const SpeechRecognition =
         window.SpeechRecognition ||
         window.webkitSpeechRecognition;
 
     if (!SpeechRecognition) {
         alert("Is browser mein wake word support nahi hai.");
+        handsFreeEnabled = false;
+        updateHandsFreeUI();
         return;
     }
-
-    if (wakeArmed) {
-        wakeArmed = false;
-        updateWakeBtn();
-        if (wakeRecognition) {
-            try { wakeRecognition.abort(); } catch (e) {}
-            wakeRecognition = null;
-        }
-        setStatus("● SYSTEM ONLINE");
-        return;
-    }
-
-    wakeArmed = true;
-    updateWakeBtn();
-    setStatus("🟢 SAY 'HEY JARVIS' ONCE...");
 
     if (wakeRecognition) {
         try { wakeRecognition.abort(); } catch (e) {}
         wakeRecognition = null;
     }
 
+    let triggeredWake = false;
     const wRec = new SpeechRecognition();
     wakeRecognition = wRec;
     wRec.lang = "en-IN";
+    wRec.continuous = true;
     wRec.interimResults = true;
     wRec.maxAlternatives = 1;
 
-    let heardWake = false;
+    wRec.onstart = () => {
+        if (handsFreeEnabled && !isBusyWithCommand && !isSpeakingNow) {
+            setStatus("🟢 HANDS-FREE: SAY 'HEY JARVIS'");
+        }
+    };
 
     wRec.onresult = (event) => {
-        if (heardWake) return;
+        if (triggeredWake || !handsFreeEnabled || isBusyWithCommand || isSpeakingNow) return;
         for (let i = event.resultIndex; i < event.results.length; i++) {
-            const txt = event.results[i][0].transcript.toLowerCase().trim();
-            if (txt.includes("hey jarvis") || txt.includes("jarvis")) {
-                heardWake = true;
-                wakeArmed = false;
-                updateWakeBtn();
+            const heard = event.results[i][0].transcript.toLowerCase().trim();
+            if (heard.includes("hey jarvis") || heard.includes("jarvis")) {
+                triggeredWake = true;
+                isBusyWithCommand = true;
                 try { wRec.stop(); } catch (e) {}
                 speakText("Yes sir", () => {
                     startVoice();
@@ -681,31 +729,70 @@ function toggleWakeOnce() {
         }
     };
 
-    wRec.onerror = () => {
-        wakeArmed = false;
-        updateWakeBtn();
-        setStatus("● SYSTEM ONLINE");
+    wRec.onerror = (event) => {
+        if (wakeRecognition === wRec) wakeRecognition = null;
+        const errCode = event && event.error ? event.error : "failed";
+        if (errCode === "not-allowed" || errCode === "service-not-allowed") {
+            handsFreeEnabled = false;
+            updateHandsFreeUI();
+            setStatus("MIC ERR: permission_denied");
+            return;
+        }
+        if (handsFreeEnabled && !isBusyWithCommand && !isSpeakingNow && !triggeredWake) {
+            wakeRestartTimer = setTimeout(() => startContinuousWake(), 1500);
+        }
     };
 
     wRec.onend = () => {
-        if (wakeRecognition === wRec) {
-            wakeRecognition = null;
-        }
-        if (!heardWake) {
-            wakeArmed = false;
-            updateWakeBtn();
-            setStatus("● SYSTEM ONLINE");
+        if (wakeRecognition === wRec) wakeRecognition = null;
+        if (handsFreeEnabled && !isBusyWithCommand && !isSpeakingNow && !triggeredWake) {
+            wakeRestartTimer = setTimeout(() => startContinuousWake(), 1200);
         }
     };
 
     try {
         wRec.start();
     } catch (e) {
-        wakeArmed = false;
-        updateWakeBtn();
+        if (handsFreeEnabled && !isBusyWithCommand && !isSpeakingNow) {
+            wakeRestartTimer = setTimeout(() => startContinuousWake(), 1500);
+        }
+    }
+}
+
+function toggleHandsFreeWake() {
+    clearWakeRestartTimer();
+    handsFreeEnabled = !handsFreeEnabled;
+    updateHandsFreeUI();
+
+    if (handsFreeEnabled) {
+        isBusyWithCommand = false;
+        isSpeakingNow = false;
+        startContinuousWake();
+    } else {
+        isBusyWithCommand = false;
+        if (wakeRecognition) {
+            try { wakeRecognition.abort(); } catch (e) {}
+            wakeRecognition = null;
+        }
+        if (commandRecognition) {
+            try { commandRecognition.abort(); } catch (e) {}
+            commandRecognition = null;
+        }
         setStatus("● SYSTEM ONLINE");
     }
 }
+
+document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+        clearWakeRestartTimer();
+        if (wakeRecognition) {
+            try { wakeRecognition.abort(); } catch (e) {}
+            wakeRecognition = null;
+        }
+    } else if (handsFreeEnabled && !isBusyWithCommand && !isSpeakingNow) {
+        wakeRestartTimer = setTimeout(() => startContinuousWake(), 800);
+    }
+});
 
 document.getElementById("message")
 .addEventListener("keydown", function(event) {
