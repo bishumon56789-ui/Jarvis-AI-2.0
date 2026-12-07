@@ -206,6 +206,17 @@ function openTargetUrl(url) {
     }
 }
 
+function launchExternalApp(appUrl, fallbackUrl) {
+    window.location.href = appUrl;
+    if (fallbackUrl) {
+        setTimeout(() => {
+            if (!document.hidden) {
+                window.location.href = fallbackUrl;
+            }
+        }, 1200);
+    }
+}
+
 function stopSpeaking() {
     if ("speechSynthesis" in window) {
         window.speechSynthesis.cancel();
@@ -267,8 +278,23 @@ function runLocalCommand(rawText) {
     }
 
     if (q.includes("youtube")) {
-        openTargetUrl("https://www.youtube.com");
+        launchExternalApp("vnd.youtube://", "https://www.youtube.com");
         return "YouTube open kar diya hai.";
+    }
+
+    if (q.includes("whatsapp")) {
+        launchExternalApp("whatsapp://", "https://web.whatsapp.com");
+        return "WhatsApp open kar diya hai.";
+    }
+
+    if (q.includes("instagram")) {
+        launchExternalApp("instagram://app", "https://www.instagram.com");
+        return "Instagram open kar diya hai.";
+    }
+
+    if (q.includes("free fire")) {
+        launchExternalApp("intent://#Intent;package=com.dts.freefiremax;end", "https://ff.garena.com");
+        return "Free Fire open kar diya hai.";
     }
 
     if (q.startsWith("open ") || q.includes("kholo ")) {
@@ -277,10 +303,6 @@ function runLocalCommand(rawText) {
         if (target.includes("google")) {
             openTargetUrl("https://www.google.com");
             return "Google open kar diya hai.";
-        }
-        if (target.includes("whatsapp")) {
-            openTargetUrl("https://web.whatsapp.com");
-            return "WhatsApp open kar diya hai.";
         }
         if (target.startsWith("http://") || target.startsWith("https://")) {
             openTargetUrl(target);
@@ -439,6 +461,10 @@ function startVoice() {
         return;
     }
 
+    if ("speechSynthesis" in window) {
+        try { window.speechSynthesis.cancel(); } catch (e) {}
+    }
+
     if (wakeRecognition) {
         try { wakeRecognition.stop(); } catch (e) {}
     }
@@ -500,17 +526,21 @@ function startWakeLoop() {
     wakeRecognition = new SpeechRecognition();
     wakeRecognition.lang = "en-IN";
     wakeRecognition.continuous = true;
-    wakeRecognition.interimResults = false;
+    wakeRecognition.interimResults = true;
+
+    let triggered = false;
 
     wakeRecognition.onresult = function(event) {
+        if (triggered) return;
         for (let i = event.resultIndex; i < event.results.length; i++) {
             const heard = event.results[i][0].transcript.toLowerCase().trim();
             if (heard.includes("hey jarvis") || heard.includes("jarvis")) {
+                triggered = true;
                 speakText("Yes sir");
                 try { wakeRecognition.stop(); } catch (e) {}
                 setTimeout(() => {
                     startVoice();
-                }, 900);
+                }, 1350);
                 break;
             }
         }
